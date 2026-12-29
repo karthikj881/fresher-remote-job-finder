@@ -23,7 +23,7 @@ if str(BASE_DIR) not in sys.path:
 
 from dashboard_builder import write_dashboard
 from scam_filter import check_job_text, evaluate_job
-from server import start_server
+from local_server import start_server
 from sources import fetch_all_sources
 from storage import JobStore
 
