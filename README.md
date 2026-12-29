@@ -1,40 +1,36 @@
-# Fresher Remote Job Finder
+# Fresher Remote Job Finder (Early Bird Edition)
 
-Zero-dependency, Vercel-ready remote job finder built for freshers seeking **legitimate part-time or full-time remote jobs** (plus real paid internships) — with built-in protection against paid-course scams, upfront fees, typing/MLM traps, and AI gig-project platforms (Mercor, Outlier, Deccan AI, Welocalize, micro1, Toptal, DataAnnotation.tech, etc.).
+Zero-dependency, Vercel-ready remote job finder built for freshers who want to **apply early directly on company career pages** — before roles hit LinkedIn with 200+ applicants — while blocking paid-course scams, upfront fees, typing/MLM traps, and AI gig-project platforms (Mercor, Outlier, Deccan AI, Welocalize, micro1, Toptal, DataAnnotation.tech, etc.).
 
-## Features
+## 10 Live Sources (6 Remote Boards + 33 Direct Company Career Pages)
 
-- **Live Multi-Board Fetching:** Remotive, Jobicy, Himalayas, RemoteOK *(attributed per API terms)*, WeWorkRemotely, and Arbeitnow — fetched in parallel (~6s).
-- **Anti-Scam & Paid-Course Filter:** Blocks registration/training fees, paid-course placement schemes, typing/MLM/Telegram traps, volunteer/unpaid roles, senior-only titles, and non-English listings. Includes a negation guard so legitimate disclaimers (*"we never charge application fees"*) aren't falsely flagged.
-- **Resume Matcher & Pitch Assistant:** Paste your resume (or upload `.txt`/`.md`) privately in your browser (`localStorage`) to rank jobs by skill match, see matched vs. missing keywords, and draft tailored cover letters / intro pitches in 1 click.
-- **Tracking & CSV Export:** Save, mark applied, or hide jobs; export filtered lists to CSV.
-- **Scam & Course Checker:** Paste any LinkedIn, Internshala, or WhatsApp job message to analyze risk signals.
-- **Daily Auto-Refresh:** `.github/workflows/daily_job_finder.yml` refreshes `public/jobs.json` daily at **08:30 IST** and commits back to trigger an automatic Vercel redeploy.
+- **Public Remote Job Boards:** Remotive, Jobicy, Himalayas, RemoteOK *(attributed per API terms)*, WeWorkRemotely, Arbeitnow
+- **Direct First-Party ATS Career Pages:**
+  - **Greenhouse (18):** GitLab, Canonical, Cloudflare, Twilio, Grafana Labs, Elastic, MongoDB, Razorpay, Stripe, Datadog, Brex, Vercel, Figma, HackerRank, Intercom, Dropbox, Mozilla, Wikimedia Foundation
+  - **Lever (4):** Meesho, CRED, Zeta, Hevo Data
+  - **Ashby (9):** Supabase, Linear, Notion, PostHog, LangChain, Sentry, Zapier, Replit, Ramp
+  - **SmartRecruiters (2):** Freshworks, Bosch
 
-## Deploy to Vercel
+## Early-Applicant Automation
 
-1. Import this repository (`karthikj881/fresher-remote-job-finder`) in [Vercel](https://vercel.com/new).
-2. Keep the detected defaults — `vercel.json` already configures:
-   - Static dashboard output: `public/` (`index.html` + `jobs.json`)
-   - Python Serverless Functions: `api/jobs.py` (`GET /api/jobs`) and `api/check_scam.py` (`POST /api/check_scam`)
-3. Click **Deploy**. No environment variables or database required!
+- **Freshness Badges & Filters:** `JUST POSTED (<6h)`, `FRESH (<24h)`, `EARLY (<72h)`, `Direct Career Pages Only`, and **Early Applicant** default sorting.
+- **Every-2-Hour Auto-Refresh:** `.github/workflows/daily_job_finder.yml` runs every **2 hours** (`0 */2 * * *`), updates `public/jobs.json`, and commits back to trigger an automatic Vercel redeploy.
+- **Optional Instant Phone Alerts:** Add any of these GitHub Actions Secrets on your repo to get pinged whenever a brand-new `<24h` matching job appears:
+  - **Discord:** `DISCORD_WEBHOOK_URL`
+  - **Telegram:** `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`
+
+## Add More Companies
+
+Add any company's public Greenhouse, Lever, Ashby, or SmartRecruiters board slug directly in `config.json` under `sources.<ats>.boards`.
+
+## Resume Matcher & Pitch Assistant
+
+Paste your resume (or upload `.txt`/`.md`) privately inside the **Resume Matcher** tab (stored strictly in your browser `localStorage`) to score every job by skill match and generate tailored 1-click cover letters / intro pitches.
 
 ## Run Locally
 
 ```bash
-# CLI fetch + export (CSV/JSON/offline HTML + SQLite dedup)
 python3 job_finder.py --run --stats
-
-# Local live dashboard server
 python3 job_finder.py --serve
-
-# Analyze any job post text
-python3 job_finder.py --check --title "Intern" --company "XYZ" < post.txt
-
-# Run unit tests
 python3 -m unittest discover -s tests -v
 ```
-
-## Customize Filters (`config.json`)
-
-Edit `profile.target_categories`, `profile.employment_types`, `filters.blocked_companies`, and `filters.blocked_keywords` to tune what gets shown or blocked.

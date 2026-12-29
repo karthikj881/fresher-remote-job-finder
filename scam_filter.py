@@ -475,7 +475,11 @@ def evaluate_job(job: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
 
     # Bonus trust signals for verified listings
     trust_bonuses: list[str] = []
-    if source in TRUSTED_SOURCES:
+    source_kind = job.get("source_kind") or "board"
+    if source_kind == "direct_ats":
+        trust_score += 12
+        trust_bonuses.append("Direct company career page (first-party ATS)")
+    elif source in TRUSTED_SOURCES:
         trust_score += 8
         trust_bonuses.append(f"Listed on {source}")
     if company and len(company) >= 2 and company.lower() not in ("confidential", "unknown", "stealth", "n/a"):

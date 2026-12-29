@@ -1,12 +1,18 @@
-"""Free, no-API-key public remote job board adapters.
+"""Free, no-API-key remote job board + direct company ATS career-page adapters.
 
-Sources:
+Remote Job Boards:
 - Remotive (JSON API)
 - Jobicy (JSON API)
 - Himalayas (JSON Search API)
 - RemoteOK (JSON API — honors attribution requirement)
 - WeWorkRemotely (Public RSS feed)
 - Arbeitnow (Public JSON API)
+
+Direct Company Career-Page ATS Boards (first-party, early postings):
+- Greenhouse (boards-api.greenhouse.io)
+- Lever (api.lever.co)
+- Ashby (api.ashbyhq.com)
+- SmartRecruiters (api.smartrecruiters.com)
 """
 
 from __future__ import annotations
@@ -21,11 +27,14 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from typing import Any
 
-USER_AGENT = "Mozilla/5.0 (compatible; FresherJobFinder/1.0; +https://github.com/local/job-finder)"
+USER_AGENT = "Mozilla/5.0 (compatible; FresherJobFinder/2.0; +https://frshr-remote-job-finder.vercel.app)"
 
 
-def _http_get(url: str, timeout: int = 18) -> str:
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json, application/xml, text/xml, */*"})
+def _http_get(url: str, timeout: int = 12) -> str:
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": USER_AGENT, "Accept": "application/json, application/xml, text/xml, */*"},
+    )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read().decode("utf-8", errors="ignore")
 
@@ -35,31 +44,42 @@ def _make_id(source: str, raw_id: str, url: str) -> str:
     return hashlib.sha1(key).hexdigest()[:16]
 
 
-def _iso_from_epoch(val: Any) -> str:
-    try:
-        ts = int(val)
-        return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
-    except Exception:
-        return ""
-
-
-def _normalize_date(val: Any) -> str:
-    if not val:
-        return ""
+def _normalize_iso_and_date(val: Any) -> tuple[str, str]:
+    """Return (YYYY-MM-DD, full UTC ISO timestamp)."""
+    if val is None or val == "":
+        return "", ""
     s = str(val).strip()
+    # Epoch seconds or milliseconds
     if s.isdigit():
-        return _iso_from_epoch(s)
-    # Try ISO prefix
-    if len(s) >= 10 and s[4] == "-" and s[7] == "-":
-        return s[:10]
-    # Try RFC 2822 (RSS pubDate)
+        ts = int(s)
+        if ts > 10_000_000_000:
+            ts /= 1000.0
+        try:
+            dt = datetime.fromtimestamp(ts, tz=timezone.utc)
+            return dt.strftime("%Y-%m-%d"), dt.isoformat(timespec="seconds").replace("+00:00", "Z")
+        except Exception:
+            return "", ""
+    # ISO 8601 (handles offsets and trailing Z)
+    try:
+        iso_norm = s.replace("Z", "+00:00")
+        dt = datetime.fromisoformat(iso_norm)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.astimezone(timezone.utc)
+        return dt.strftime("%Y-%m-%d"), dt.isoformat(timespec="seconds").replace("+00:00", "Z")
+    except Exception:
+        pass
+    # RFC 2822 (RSS pubDate)
     for fmt in ("%a, %d %b %Y %H:%M:%S %z", "%a, %d %b %Y %H:%M:%S %Z", "%a, %d %b %Y %H:%M:%S"):
         try:
             dt = datetime.strptime(s, fmt)
-            return dt.strftime("%Y-%m-%d")
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            dt = dt.astimezone(timezone.utc)
+            return dt.strftime("%Y-%m-%d"), dt.isoformat(timespec="seconds").replace("+00:00", "Z")
         except Exception:
             continue
-    return s[:16]
+    return s[:10], ""
 
 
 def _format_salary(low: Any, high: Any, currency: str = "", period: str = "") -> str:
@@ -97,16 +117,28 @@ def _format_salary(low: Any, high: Any, currency: str = "", period: str = "") ->
     return f"{sym}{lo or hi}{per}"
 
 
+def _is_remote_or_india(location: str, workplace: str = "", is_remote: bool = False) -> bool:
+    if is_remote:
+        return True
+    blob = f"{location} {workplace}".lower()
+    return any(k in blob for k in ("remote", "anywhere", "worldwide", "global", "distributed", "india", "wfh", "virtual", "apac", "asia"))
+
+
+# ---------------------------------------------------------------------------
+# Public Remote Job Boards
+# ---------------------------------------------------------------------------
+
 def fetch_remotive(cfg: dict[str, Any]) -> list[dict[str, Any]]:
     limit = int(cfg.get("limit", 50))
-    url = f"https://remotive.com/api/remote-jobs?limit={limit}"
-    data = json.loads(_http_get(url))
+    data = json.loads(_http_get(f"https://remotive.com/api/remote-jobs?limit={limit}"))
     out = []
     for j in data.get("jobs", []):
         job_url = j.get("url") or ""
+        pub_d, pub_iso = _normalize_iso_and_date(j.get("publication_date"))
         out.append({
             "id": _make_id("remotive", str(j.get("id", "")), job_url),
             "source": "Remotive",
+            "source_kind": "board",
             "title": (j.get("title") or "").strip(),
             "company": (j.get("company_name") or "").strip(),
             "url": job_url,
@@ -115,7 +147,8 @@ def fetch_remotive(cfg: dict[str, Any]) -> list[dict[str, Any]]:
             "seniority": "",
             "salary": (j.get("salary") or "").strip(),
             "tags": [t for t in (j.get("tags") or []) if isinstance(t, str)][:8] + ([j["category"]] if j.get("category") else []),
-            "published_at": _normalize_date(j.get("publication_date")),
+            "published_at": pub_d,
+            "published_at_iso": pub_iso,
             "description": j.get("description") or "",
         })
     return out
@@ -127,9 +160,8 @@ def fetch_jobicy(cfg: dict[str, Any]) -> list[dict[str, Any]]:
     out = []
     for q in queries:
         params = urllib.parse.urlencode({k: v for k, v in q.items() if v})
-        url = f"https://jobicy.com/api/jobs?{params}"
         try:
-            data = json.loads(_http_get(url))
+            data = json.loads(_http_get(f"https://jobicy.com/api/jobs?{params}"))
         except Exception:
             continue
         for j in data.get("jobs", []):
@@ -142,9 +174,11 @@ def fetch_jobicy(cfg: dict[str, Any]) -> list[dict[str, Any]]:
             inds = j.get("jobIndustry") or []
             tags = [str(x) for x in inds][:6] if isinstance(inds, list) else []
             sal = _format_salary(j.get("salaryMin"), j.get("salaryMax"), j.get("salaryCurrency", ""), j.get("salaryPeriod", ""))
+            pub_d, pub_iso = _normalize_iso_and_date(j.get("pubDate"))
             out.append({
                 "id": _make_id("jobicy", str(j.get("id", "")), job_url),
                 "source": "Jobicy",
+                "source_kind": "board",
                 "title": (j.get("jobTitle") or "").strip(),
                 "company": (j.get("companyName") or "").strip(),
                 "url": job_url,
@@ -153,7 +187,8 @@ def fetch_jobicy(cfg: dict[str, Any]) -> list[dict[str, Any]]:
                 "seniority": (j.get("jobLevel") or "").strip(),
                 "salary": sal,
                 "tags": tags,
-                "published_at": _normalize_date(j.get("pubDate")),
+                "published_at": pub_d,
+                "published_at_iso": pub_iso,
                 "description": j.get("jobDescription") or j.get("jobExcerpt") or "",
             })
     return out
@@ -165,9 +200,8 @@ def fetch_himalayas(cfg: dict[str, Any]) -> list[dict[str, Any]]:
     out = []
     for q in queries:
         params = urllib.parse.urlencode({k: v for k, v in q.items() if v})
-        url = f"https://himalayas.app/jobs/api/search?{params}"
         try:
-            data = json.loads(_http_get(url))
+            data = json.loads(_http_get(f"https://himalayas.app/jobs/api/search?{params}"))
         except Exception:
             continue
         for j in data.get("jobs", []):
@@ -182,9 +216,11 @@ def fetch_himalayas(cfg: dict[str, Any]) -> list[dict[str, Any]]:
             cats = j.get("categories") or []
             tags = [str(x).replace("-", " ") for x in cats][:6] if isinstance(cats, list) else []
             sal = _format_salary(j.get("minSalary"), j.get("maxSalary"), j.get("currency", ""), j.get("salaryPeriod", ""))
+            pub_d, pub_iso = _normalize_iso_and_date(j.get("pubDate"))
             out.append({
                 "id": _make_id("himalayas", str(j.get("guid", "")), job_url),
                 "source": "Himalayas",
+                "source_kind": "board",
                 "title": (j.get("title") or "").strip(),
                 "company": (j.get("companyName") or "").strip(),
                 "url": job_url,
@@ -193,7 +229,8 @@ def fetch_himalayas(cfg: dict[str, Any]) -> list[dict[str, Any]]:
                 "seniority": sen_str,
                 "salary": sal,
                 "tags": tags,
-                "published_at": _normalize_date(j.get("pubDate")),
+                "published_at": pub_d,
+                "published_at_iso": pub_iso,
                 "description": j.get("description") or j.get("excerpt") or "",
             })
     return out
@@ -209,9 +246,11 @@ def fetch_remoteok(cfg: dict[str, Any]) -> list[dict[str, Any]]:
             continue
         job_url = j.get("url") or j.get("apply_url") or ""
         sal = _format_salary(j.get("salary_min"), j.get("salary_max"), "USD", "year")
+        pub_d, pub_iso = _normalize_iso_and_date(j.get("date") or j.get("epoch"))
         out.append({
             "id": _make_id("remoteok", str(j.get("id", "")), job_url),
             "source": "RemoteOK",
+            "source_kind": "board",
             "title": (j.get("position") or "").strip(),
             "company": (j.get("company") or "").strip(),
             "url": job_url,
@@ -220,7 +259,8 @@ def fetch_remoteok(cfg: dict[str, Any]) -> list[dict[str, Any]]:
             "seniority": "",
             "salary": sal,
             "tags": [str(t) for t in (j.get("tags") or [])][:8],
-            "published_at": _normalize_date(j.get("date") or j.get("epoch")),
+            "published_at": pub_d,
+            "published_at_iso": pub_iso,
             "description": j.get("description") or "",
         })
     return out
@@ -243,9 +283,11 @@ def fetch_weworkremotely(cfg: dict[str, Any]) -> list[dict[str, Any]]:
         tags = [s.strip() for s in skills_raw.split(",") if s.strip()][:6]
         if cat:
             tags.append(cat.strip())
+        pub_d, pub_iso = _normalize_iso_and_date(item.findtext("pubDate"))
         out.append({
             "id": _make_id("wwr", item.findtext("guid") or "", job_url),
             "source": "WeWorkRemotely",
+            "source_kind": "board",
             "title": title,
             "company": company,
             "url": job_url,
@@ -254,7 +296,8 @@ def fetch_weworkremotely(cfg: dict[str, Any]) -> list[dict[str, Any]]:
             "seniority": "",
             "salary": "",
             "tags": tags,
-            "published_at": _normalize_date(item.findtext("pubDate")),
+            "published_at": pub_d,
+            "published_at_iso": pub_iso,
             "description": item.findtext("description") or "",
         })
     return out
@@ -271,9 +314,11 @@ def fetch_arbeitnow(cfg: dict[str, Any]) -> list[dict[str, Any]]:
         job_url = j.get("url") or ""
         jtypes = j.get("job_types") or []
         emp = ", ".join(str(x) for x in jtypes) if isinstance(jtypes, list) else str(jtypes)
+        pub_d, pub_iso = _normalize_iso_and_date(j.get("created_at"))
         out.append({
             "id": _make_id("arbeitnow", str(j.get("slug", "")), job_url),
             "source": "Arbeitnow",
+            "source_kind": "board",
             "title": (j.get("title") or "").strip(),
             "company": (j.get("company_name") or "").strip(),
             "url": job_url,
@@ -282,11 +327,216 @@ def fetch_arbeitnow(cfg: dict[str, Any]) -> list[dict[str, Any]]:
             "seniority": "",
             "salary": "",
             "tags": [str(t) for t in (j.get("tags") or [])][:6],
-            "published_at": _normalize_date(j.get("created_at")),
+            "published_at": pub_d,
+            "published_at_iso": pub_iso,
             "description": j.get("description") or "",
         })
         if len(out) >= limit:
             break
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Direct Company Career-Page ATS Boards (first-party, early applications)
+# ---------------------------------------------------------------------------
+
+def _fetch_greenhouse_board(board: dict[str, str], remote_or_india: bool) -> list[dict[str, Any]]:
+    slug = board["slug"]
+    company = board.get("company") or slug.title()
+    data = json.loads(_http_get(f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs", timeout=10))
+    out = []
+    for j in data.get("jobs") or []:
+        loc = ((j.get("location") or {}).get("name") or "").strip()
+        title = (j.get("title") or "").strip()
+        if remote_or_india and not _is_remote_or_india(loc, title):
+            continue
+        job_url = (j.get("absolute_url") or "").strip()
+        pub_d, pub_iso = _normalize_iso_and_date(j.get("first_published") or j.get("updated_at"))
+        depts = [d.get("name") for d in (j.get("departments") or []) if isinstance(d, dict) and d.get("name")]
+        out.append({
+            "id": _make_id(f"gh:{slug}", str(j.get("id", "")), job_url),
+            "source": "Greenhouse (Direct)",
+            "source_kind": "direct_ats",
+            "title": title,
+            "company": (j.get("company_name") or company).strip(),
+            "url": job_url,
+            "location": loc or "Remote",
+            "employment_type": "",
+            "seniority": "",
+            "salary": "",
+            "tags": depts[:4] + ["Direct Career Page"],
+            "published_at": pub_d,
+            "published_at_iso": pub_iso,
+            "description": f"{title} at {company}. Location: {loc or 'Remote'}. Direct listing from company's official Greenhouse career page. Departments: {', '.join(depts)}." if depts else f"{title} at {company}. Location: {loc or 'Remote'}. Direct listing from company's official Greenhouse career page.",
+        })
+    return out
+
+
+def fetch_greenhouse(cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    boards = cfg.get("boards") or []
+    remote_or_india = bool(cfg.get("remote_or_india_only", True))
+    out: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=min(8, max(1, len(boards)))) as pool:
+        futs = [pool.submit(_fetch_greenhouse_board, b, remote_or_india) for b in boards]
+        for fut in as_completed(futs):
+            try:
+                out.extend(fut.result())
+            except Exception:
+                continue
+    return out
+
+
+def _fetch_lever_board(board: dict[str, str], remote_or_india: bool) -> list[dict[str, Any]]:
+    slug = board["slug"]
+    company = board.get("company") or slug.title()
+    data = json.loads(_http_get(f"https://api.lever.co/v0/postings/{slug}?mode=json", timeout=10))
+    out = []
+    for j in (data if isinstance(data, list) else []):
+        cats = j.get("categories") or {}
+        loc = (cats.get("location") or "").strip()
+        wp = (j.get("workplaceType") or "").strip()
+        title = (j.get("text") or "").strip()
+        if remote_or_india and not _is_remote_or_india(loc, wp):
+            continue
+        job_url = (j.get("hostedUrl") or j.get("applyUrl") or "").strip()
+        pub_d, pub_iso = _normalize_iso_and_date(j.get("createdAt"))
+        dept = (cats.get("department") or cats.get("team") or "").strip()
+        tags = [t for t in [dept, wp.title() if wp else "", "Direct Career Page"] if t]
+        desc = (j.get("descriptionPlain") or j.get("description") or "")[:1800]
+        out.append({
+            "id": _make_id(f"lv:{slug}", str(j.get("id", "")), job_url),
+            "source": "Lever (Direct)",
+            "source_kind": "direct_ats",
+            "title": title,
+            "company": company,
+            "url": job_url,
+            "location": loc or (wp.title() if wp else "Remote"),
+            "employment_type": (cats.get("commitment") or "").strip(),
+            "seniority": "",
+            "salary": "",
+            "tags": tags[:6],
+            "published_at": pub_d,
+            "published_at_iso": pub_iso,
+            "description": desc or f"{title} at {company}. Location: {loc or wp}. Direct Lever career posting.",
+        })
+    return out
+
+
+def fetch_lever(cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    boards = cfg.get("boards") or []
+    remote_or_india = bool(cfg.get("remote_or_india_only", True))
+    out: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=min(6, max(1, len(boards)))) as pool:
+        futs = [pool.submit(_fetch_lever_board, b, remote_or_india) for b in boards]
+        for fut in as_completed(futs):
+            try:
+                out.extend(fut.result())
+            except Exception:
+                continue
+    return out
+
+
+def _fetch_ashby_board(board: dict[str, str], remote_or_india: bool) -> list[dict[str, Any]]:
+    slug = board["slug"]
+    company = board.get("company") or slug.title()
+    data = json.loads(_http_get(f"https://api.ashbyhq.com/posting-api/job-board/{slug}", timeout=10))
+    out = []
+    for j in data.get("jobs") or []:
+        loc = (j.get("location") or "").strip()
+        sec = [str(s.get("location", "")) for s in (j.get("secondaryLocations") or []) if isinstance(s, dict) and s.get("location")]
+        all_loc = ", ".join([x for x in [loc] + sec if x])
+        wp = (j.get("workplaceType") or "").strip()
+        is_rem = bool(j.get("isRemote"))
+        title = (j.get("title") or "").strip()
+        if remote_or_india and not _is_remote_or_india(all_loc, wp, is_remote=is_rem):
+            continue
+        job_url = (j.get("jobUrl") or j.get("applyUrl") or "").strip()
+        pub_d, pub_iso = _normalize_iso_and_date(j.get("publishedAt"))
+        dept = (j.get("department") or "").strip()
+        tags = [t for t in [dept, wp, "Direct Career Page"] if t]
+        desc = (j.get("descriptionPlain") or j.get("descriptionHtml") or "")[:1800]
+        out.append({
+            "id": _make_id(f"ab:{slug}", str(j.get("id", "")), job_url),
+            "source": "Ashby (Direct)",
+            "source_kind": "direct_ats",
+            "title": title,
+            "company": company,
+            "url": job_url,
+            "location": all_loc or ("Remote" if is_rem else "Unspecified"),
+            "employment_type": (j.get("employmentType") or "").strip(),
+            "seniority": "",
+            "salary": "",
+            "tags": tags[:6],
+            "published_at": pub_d,
+            "published_at_iso": pub_iso,
+            "description": desc or f"{title} at {company}. Location: {all_loc}. Direct Ashby career posting.",
+        })
+    return out
+
+
+def fetch_ashby(cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    boards = cfg.get("boards") or []
+    remote_or_india = bool(cfg.get("remote_or_india_only", True))
+    out: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=min(8, max(1, len(boards)))) as pool:
+        futs = [pool.submit(_fetch_ashby_board, b, remote_or_india) for b in boards]
+        for fut in as_completed(futs):
+            try:
+                out.extend(fut.result())
+            except Exception:
+                continue
+    return out
+
+
+def _fetch_smartrecruiters_board(board: dict[str, str], remote_or_india: bool) -> list[dict[str, Any]]:
+    slug = board["slug"]
+    company = board.get("company") or slug
+    data = json.loads(_http_get(f"https://api.smartrecruiters.com/v1/companies/{slug}/postings?limit=50", timeout=10))
+    out = []
+    for j in data.get("content") or []:
+        loc_obj = j.get("location") or {}
+        city = (loc_obj.get("city") or "").strip()
+        country = (loc_obj.get("country") or "").upper().strip()
+        is_rem = bool(loc_obj.get("remote"))
+        loc = ", ".join([x for x in [city, country, "Remote" if is_rem else ""] if x])
+        if remote_or_india and not _is_remote_or_india(loc, "", is_remote=is_rem):
+            continue
+        jid = str(j.get("id") or "")
+        job_url = f"https://jobs.smartrecruiters.com/{slug}/{jid}"
+        pub_d, pub_iso = _normalize_iso_and_date(j.get("releasedDate"))
+        emp = ((j.get("typeOfEmployment") or {}).get("label") or "").strip()
+        exp = ((j.get("experienceLevel") or {}).get("label") or "").strip()
+        title = (j.get("name") or "").strip()
+        out.append({
+            "id": _make_id(f"sr:{slug}", jid, job_url),
+            "source": "SmartRecruiters (Direct)",
+            "source_kind": "direct_ats",
+            "title": title,
+            "company": company,
+            "url": job_url,
+            "location": loc or "Remote",
+            "employment_type": emp,
+            "seniority": exp,
+            "salary": "",
+            "tags": ["Direct Career Page"] + ([exp] if exp else []),
+            "published_at": pub_d,
+            "published_at_iso": pub_iso,
+            "description": f"{title} at {company}. Location: {loc}. Experience: {exp}. Direct SmartRecruiters career posting.",
+        })
+    return out
+
+
+def fetch_smartrecruiters(cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    boards = cfg.get("boards") or []
+    remote_or_india = bool(cfg.get("remote_or_india_only", True))
+    out: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=min(6, max(1, len(boards)))) as pool:
+        futs = [pool.submit(_fetch_smartrecruiters_board, b, remote_or_india) for b in boards]
+        for fut in as_completed(futs):
+            try:
+                out.extend(fut.result())
+            except Exception:
+                continue
     return out
 
 
@@ -297,11 +547,15 @@ FETCHERS = {
     "remoteok": fetch_remoteok,
     "weworkremotely": fetch_weworkremotely,
     "arbeitnow": fetch_arbeitnow,
+    "greenhouse": fetch_greenhouse,
+    "lever": fetch_lever,
+    "ashby": fetch_ashby,
+    "smartrecruiters": fetch_smartrecruiters,
 }
 
 
 def fetch_all_sources(config: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
-    """Fetch jobs from all enabled sources in parallel. Returns (raw_jobs, source_stats)."""
+    """Fetch jobs from all enabled boards and direct ATS career pages in parallel."""
     src_cfg = config.get("sources", {})
     all_jobs: list[dict[str, Any]] = []
     stats: dict[str, dict[str, Any]] = {}
@@ -322,7 +576,7 @@ def fetch_all_sources(config: dict[str, Any]) -> tuple[list[dict[str, Any]], dic
             return name, [], {"ok": False, "fetched": 0, "error": f"{type(exc).__name__}: {exc}"}
 
     if to_run:
-        with ThreadPoolExecutor(max_workers=min(6, len(to_run))) as pool:
+        with ThreadPoolExecutor(max_workers=min(10, len(to_run))) as pool:
             futures = [pool.submit(_run_one, name, fn, s) for name, fn, s in to_run]
             for fut in as_completed(futures):
                 name, items, st = fut.result()

@@ -1,8 +1,7 @@
 """Vercel Python Serverless Function: GET /api/jobs
 
-Fetches fresh live listings from all 6 free public job boards in parallel,
-runs the anti-scam / paid-course / AI-gig-project filter, deduplicates, and
-returns clean + blocked results as JSON.
+Fetches fresh live listings from all 6 public remote boards + 33 direct company
+ATS career pages (Greenhouse, Lever, Ashby, SmartRecruiters) in parallel.
 """
 
 from __future__ import annotations
@@ -23,8 +22,7 @@ from sources import fetch_all_sources
 
 
 def _load_config() -> dict[str, Any]:
-    cfg_path = ROOT / "config.json"
-    with cfg_path.open("r", encoding="utf-8") as f:
+    with (ROOT / "config.json").open("r", encoding="utf-8") as f:
         return json.load(f)
 
 
@@ -34,10 +32,25 @@ def _dedup_key(job: dict[str, Any]) -> str:
     return f"{company}::{title}"
 
 
-def _slim_job(j: dict[str, Any]) -> dict[str, Any]:
+def _age_hours(pub_iso: str, now: datetime) -> float | None:
+    if not pub_iso:
+        return None
+    try:
+        dt = datetime.fromisoformat(pub_iso.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        diff = (now - dt.astimezone(timezone.utc)).total_seconds() / 3600.0
+        return round(max(0.0, diff), 1)
+    except Exception:
+        return None
+
+
+def _slim_job(j: dict[str, Any], now: datetime) -> dict[str, Any]:
+    pub_iso = j.get("published_at_iso") or ""
     return {
         "id": j.get("id", ""),
         "source": j.get("source", ""),
+        "source_kind": j.get("source_kind", "board"),
         "title": j.get("title", ""),
         "company": j.get("company", ""),
         "url": j.get("url", ""),
@@ -48,6 +61,8 @@ def _slim_job(j: dict[str, Any]) -> dict[str, Any]:
         "category_label": j.get("category_label", "Other"),
         "salary": j.get("salary", ""),
         "published_at": j.get("published_at", ""),
+        "published_at_iso": pub_iso,
+        "age_hours": _age_hours(pub_iso, now),
         "is_fresher_friendly": bool(j.get("is_fresher_friendly")),
         "is_senior": bool(j.get("is_senior")),
         "is_english": bool(j.get("is_english", True)),
@@ -55,41 +70,66 @@ def _slim_job(j: dict[str, Any]) -> dict[str, Any]:
         "fit_score": int(j.get("fit_score", 0)),
         "verdict": j.get("verdict", ""),
         "is_blocked": bool(j.get("is_blocked")),
-        "snippet": j.get("snippet", ""),
-        "tags": j.get("tags", [])[:6],
-        "fit_reasons": j.get("fit_reasons", [])[:5],
-        "red_flags": j.get("red_flags", [])[:4],
-        "warnings": j.get("warnings", [])[:4],
-        "blocked_reasons": j.get("blocked_reasons", [])[:3],
+        "snippet": (j.get("snippet", "") or "")[:220],
+        "tags": j.get("tags", [])[:5],
+        "fit_reasons": j.get("fit_reasons", [])[:4],
+        "red_flags": j.get("red_flags", [])[:3],
+        "warnings": j.get("warnings", [])[:3],
+        "blocked_reasons": j.get("blocked_reasons", [])[:2],
     }
 
 
 def fetch_and_filter() -> dict[str, Any]:
+    now = datetime.now(timezone.utc)
     config = _load_config()
     raw_jobs, source_stats = fetch_all_sources(config)
     evaluated = [evaluate_job(j, config) for j in raw_jobs]
+    # Prefer clean jobs, then direct company ATS over aggregators on dedup tie, then newest, then fit
     evaluated.sort(
-        key=lambda x: (not x.get("is_blocked", False), x.get("fit_score", 0), x.get("trust_score", 0), x.get("published_at", "")),
+        key=lambda x: (
+            not x.get("is_blocked", False),
+            x.get("source_kind") == "direct_ats",
+            x.get("published_at_iso") or x.get("published_at") or "",
+            x.get("fit_score", 0),
+        ),
         reverse=True,
     )
     seen: set[str] = set()
-    unique: list[dict[str, Any]] = []
+    clean: list[dict[str, Any]] = []
+    blocked_scam_or_gig: list[dict[str, Any]] = []
+    blocked_other: list[dict[str, Any]] = []
+
     for j in evaluated:
         dk = _dedup_key(j)
         if dk != "::" and dk in seen:
             continue
         seen.add(dk)
-        unique.append(_slim_job(j))
+        slim = _slim_job(j, now)
+        if not slim["is_blocked"]:
+            clean.append(slim)
+        else:
+            reasons_str = " ".join(slim["blocked_reasons"])
+            if "Senior/lead" in reasons_str or "Non-English" in reasons_str:
+                blocked_other.append(slim)
+            else:
+                blocked_scam_or_gig.append(slim)
 
-    clean_count = sum(1 for j in unique if not j["is_blocked"])
-    blocked_count = len(unique) - clean_count
+    # Keep all clean jobs + all scam/AI-gig blocks + sample of senior/foreign blocks to keep payload fast
+    blocked_kept = blocked_scam_or_gig + blocked_other[:80]
+    unique = clean + blocked_kept
+
+    direct_count = sum(1 for j in clean if j["source_kind"] == "direct_ats")
+    fresh_24h = sum(1 for j in clean if j["age_hours"] is not None and j["age_hours"] <= 24)
     return {
         "meta": {
-            "last_run_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "last_run_at": now.isoformat(timespec="seconds").replace("+00:00", "Z"),
             "fetched_count": len(raw_jobs),
-            "unique_count": len(unique),
-            "clean_count": clean_count,
-            "blocked_count": blocked_count,
+            "unique_count": len(seen),
+            "clean_count": len(clean),
+            "direct_ats_count": direct_count,
+            "fresh_24h_count": fresh_24h,
+            "blocked_count": len(blocked_scam_or_gig) + len(blocked_other),
+            "blocked_scam_or_gig": len(blocked_scam_or_gig),
             "source_stats": source_stats,
         },
         "jobs": unique,

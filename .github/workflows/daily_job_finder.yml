@@ -1,9 +1,9 @@
-name: Daily Fresher Job Refresh
+name: Early Bird Job Refresh (Every 2 Hours)
 
 on:
   schedule:
-    # Runs every day at 08:30 IST (03:00 UTC) and triggers a Vercel redeploy on push
-    - cron: "0 3 * * *"
+    # Runs every 2 hours so you stay ahead of the 200+ applicant crowd
+    - cron: "0 */2 * * *"
   workflow_dispatch:
 
 permissions:
@@ -21,24 +21,75 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Fetch, filter, and update public/jobs.json
+      - name: Fetch all 10 sources (6 boards + 33 direct company ATS pages)
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           python3 - <<'EOF'
-          import json
+          import json, os, urllib.request
           from pathlib import Path
           from api.jobs import fetch_and_filter
 
-          payload = fetch_and_filter()
           out = Path("public/jobs.json")
+          old_ids = set()
+          if out.exists():
+              try:
+                  old_data = json.loads(out.read_text(encoding="utf-8"))
+                  old_ids = {j["id"] for j in old_data.get("jobs", [])}
+              except Exception:
+                  pass
+
+          payload = fetch_and_filter()
           out.parent.mkdir(parents=True, exist_ok=True)
           out.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
           print("Updated", out, payload["meta"])
+
+          # Find brand-new clean India-OK / Worldwide jobs posted within the last 24h
+          new_early = [
+              j for j in payload["jobs"]
+              if not j["is_blocked"]
+              and j["id"] not in old_ids
+              and j["location_eligibility"] in ("india_ok", "worldwide", "apac")
+              and (j.get("age_hours") is None or j["age_hours"] <= 24)
+          ]
+          print(f"New early matching jobs: {len(new_early)}")
+
+          if new_early:
+              lines = [f"🚀 {len(new_early)} new early remote job(s) found:"]
+              for j in new_early[:6]:
+                  tag = "🏛 Direct" if j.get("source_kind") == "direct_ats" else j.get("source", "")
+                  age = f"{int(j['age_hours'])}h ago" if j.get("age_hours") is not None else "new"
+                  lines.append(f"• {j['title']} — {j['company']} ({tag}, {age})\n  {j['url']}")
+              msg = "\n".join(lines)
+
+              discord = os.environ.get("DISCORD_WEBHOOK_URL", "").strip()
+              if discord:
+                  req = urllib.request.Request(
+                      discord,
+                      data=json.dumps({"content": msg[:1900]}).encode("utf-8"),
+                      headers={"Content-Type": "application/json", "User-Agent": "JobFinderBot/1.0"},
+                  )
+                  urllib.request.urlopen(req, timeout=10).read()
+                  print("Sent Discord alert")
+
+              tg_tok = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+              tg_chat = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+              if tg_tok and tg_chat:
+                  req = urllib.request.Request(
+                      f"https://api.telegram.org/bot{tg_tok}/sendMessage",
+                      data=json.dumps({"chat_id": tg_chat, "text": msg[:4000], "disable_web_page_preview": True}).encode("utf-8"),
+                      headers={"Content-Type": "application/json"},
+                  )
+                  urllib.request.urlopen(req, timeout=10).read()
+                  print("Sent Telegram alert")
           EOF
 
-      - name: Commit fresh jobs snapshot
+      - name: Commit fresh jobs snapshot (triggers auto Vercel deploy)
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add public/jobs.json
-          git diff --cached --quiet || git commit -m "chore: daily remote job refresh"
+          git diff --cached --quiet || git commit -m "chore: 2-hour early-bird job refresh"
           git push

@@ -162,6 +162,63 @@
       "enabled": true,
       "limit": 100,
       "remote_only": true
+    },
+    "greenhouse": {
+      "enabled": true,
+      "remote_or_india_only": true,
+      "boards": [
+        { "slug": "gitlab", "company": "GitLab" },
+        { "slug": "canonical", "company": "Canonical" },
+        { "slug": "cloudflare", "company": "Cloudflare" },
+        { "slug": "twilio", "company": "Twilio" },
+        { "slug": "grafanalabs", "company": "Grafana Labs" },
+        { "slug": "elastic", "company": "Elastic" },
+        { "slug": "mongodb", "company": "MongoDB" },
+        { "slug": "razorpaysoftwareprivatelimited", "company": "Razorpay" },
+        { "slug": "stripe", "company": "Stripe" },
+        { "slug": "datadog", "company": "Datadog" },
+        { "slug": "brex", "company": "Brex" },
+        { "slug": "vercel", "company": "Vercel" },
+        { "slug": "figma", "company": "Figma" },
+        { "slug": "hackerrank", "company": "HackerRank" },
+        { "slug": "intercom", "company": "Intercom" },
+        { "slug": "dropbox", "company": "Dropbox" },
+        { "slug": "mozilla", "company": "Mozilla" },
+        { "slug": "wikimedia", "company": "Wikimedia Foundation" }
+      ]
+    },
+    "lever": {
+      "enabled": true,
+      "remote_or_india_only": true,
+      "boards": [
+        { "slug": "meesho", "company": "Meesho" },
+        { "slug": "cred", "company": "CRED" },
+        { "slug": "zeta", "company": "Zeta" },
+        { "slug": "hevodata", "company": "Hevo Data" }
+      ]
+    },
+    "ashby": {
+      "enabled": true,
+      "remote_or_india_only": true,
+      "boards": [
+        { "slug": "supabase", "company": "Supabase" },
+        { "slug": "linear", "company": "Linear" },
+        { "slug": "notion", "company": "Notion" },
+        { "slug": "posthog", "company": "PostHog" },
+        { "slug": "langchain", "company": "LangChain" },
+        { "slug": "sentry", "company": "Sentry" },
+        { "slug": "zapier", "company": "Zapier" },
+        { "slug": "replit", "company": "Replit" },
+        { "slug": "ramp", "company": "Ramp" }
+      ]
+    },
+    "smartrecruiters": {
+      "enabled": true,
+      "remote_or_india_only": true,
+      "boards": [
+        { "slug": "Freshworks", "company": "Freshworks" },
+        { "slug": "BoschGroup", "company": "Bosch" }
+      ]
     }
   }
 }
