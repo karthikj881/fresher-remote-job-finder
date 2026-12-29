@@ -1,0 +1,167 @@
+{
+  "profile": {
+    "name": "Fresher Remote Job Finder",
+    "experience_level": "fresher",
+    "preferred_location": "India",
+    "target_categories": [
+      "software_it",
+      "data_analytics",
+      "support_ops",
+      "general_fresher"
+    ],
+    "employment_types": [
+      "part_time",
+      "full_time",
+      "internship",
+      "contract"
+    ],
+    "hide_region_restricted": false,
+    "min_trust_score": 55,
+    "exclude_senior_only": true,
+    "exclude_non_english": true
+  },
+  "filters": {
+    "block_paid_courses": true,
+    "block_ai_gig_marketplaces": true,
+    "block_unpaid": true,
+    "block_commission_only": true,
+    "blocked_companies": [
+      "mercor",
+      "outlier",
+      "outlier ai",
+      "alignerr",
+      "dataannotation",
+      "dataannotation.tech",
+      "data annotation tech",
+      "remotasks",
+      "scale ai",
+      "appen",
+      "crowdgen",
+      "telus international",
+      "telus digital",
+      "telus digital ai",
+      "raterlabs",
+      "welocalize",
+      "oneforma",
+      "clickworker",
+      "mindrift",
+      "toloka",
+      "invisible technologies",
+      "handshake ai",
+      "crossing hurdles",
+      "turing",
+      "turing.com",
+      "stellar ai",
+      "labelbox",
+      "surge ai",
+      "bairesdev",
+      "micro1",
+      "braintrust",
+      "andela",
+      "x-team",
+      "toptal",
+      "proxify",
+      "lemon.io",
+      "gun.io",
+      "deccan ai",
+      "soul ai",
+      "ethara ai",
+      "pareto ai",
+      "opentrain"
+    ],
+    "blocked_keywords": [
+      "registration fee",
+      "security deposit",
+      "pay to apply",
+      "pay for training",
+      "paid training program",
+      "paid course",
+      "course fee",
+      "certification fee",
+      "buy our course",
+      "enroll in our course",
+      "complete our course",
+      "guaranteed placement after course",
+      "training cum placement",
+      "internship with training fee",
+      "unpaid internship",
+      "self-funded internship",
+      "pay for certificate",
+      "earn rs",
+      "earn ₹",
+      "daily payout typing",
+      "copy paste job",
+      "form filling job",
+      "captcha entry",
+      "sms sending job",
+      "network marketing",
+      "mlm",
+      "multi level marketing",
+      "referral bonus only",
+      "commission only",
+      "100% commission",
+      "telegram only",
+      "dm on whatsapp only",
+      "contact on telegram",
+      "investment required",
+      "upfront fee",
+      "laptop deposit",
+      "id card fee",
+      "processing fee",
+      "joining fee",
+      "onboarding fee",
+      "starter kit fee"
+    ]
+  },
+  "sources": {
+    "remotive": {
+      "enabled": true,
+      "limit": 50
+    },
+    "jobicy": {
+      "enabled": true,
+      "count": 50,
+      "queries": [
+        { "geo": "anywhere", "count": 50 },
+        { "geo": "apac", "count": 40 },
+        { "tag": "support", "count": 30 },
+        { "tag": "dev", "count": 30 },
+        { "tag": "data-science", "count": 25 }
+      ]
+    },
+    "himalayas": {
+      "enabled": true,
+      "queries": [
+        { "q": "junior developer", "limit": 20 },
+        { "q": "associate software engineer", "limit": 20 },
+        { "q": "qa engineer", "limit": 20 },
+        { "q": "customer support", "limit": 20 },
+        { "q": "virtual assistant", "limit": 20 },
+        { "q": "operations associate", "limit": 20 },
+        { "q": "data analyst", "limit": 20 },
+        { "q": "technical support", "limit": 20 },
+        { "q": "entry level", "limit": 20 },
+        { "q": "intern", "limit": 20 },
+        { "q": "part time", "limit": 20 },
+        { "country": "India", "limit": 30 },
+        { "country": "India", "employment_type": "Part Time", "limit": 20 },
+        { "country": "India", "employment_type": "Intern", "limit": 20 },
+        { "country": "India", "q": "support", "limit": 20 },
+        { "country": "India", "q": "junior", "limit": 20 }
+      ]
+    },
+    "remoteok": {
+      "enabled": true,
+      "limit": 100
+    },
+    "weworkremotely": {
+      "enabled": true,
+      "limit": 100
+    },
+    "arbeitnow": {
+      "enabled": true,
+      "limit": 100,
+      "remote_only": true
+    }
+  }
+}

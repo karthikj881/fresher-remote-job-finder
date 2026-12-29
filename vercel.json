@@ -1,0 +1,20 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "version": 2,
+  "outputDirectory": "public",
+  "cleanUrls": true,
+  "functions": {
+    "api/*.py": {
+      "maxDuration": 30,
+      "includeFiles": "{config.json,scam_filter.py,sources.py}"
+    }
+  },
+  "headers": [
+    {
+      "source": "/jobs.json",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=300, stale-while-revalidate=600" }
+      ]
+    }
+  ]
+}
