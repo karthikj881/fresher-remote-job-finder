@@ -255,9 +255,32 @@
     ]
   },
   "sources": {
+    "hasjob": {
+      "enabled": true,
+      "limit": 40
+    },
+    "hn_whoishiring": {
+      "enabled": true,
+      "limit": 120
+    },
+    "workingnomads": {
+      "enabled": true,
+      "limit": 80
+    },
+    "nodesk": {
+      "enabled": true,
+      "limit": 30
+    },
     "remotive": {
       "enabled": true,
-      "limit": 50
+      "limit": 50,
+      "categories": [
+        "software-dev",
+        "qa",
+        "customer-support",
+        "data",
+        "all-others"
+      ]
     },
     "jobicy": {
       "enabled": true,
@@ -285,15 +308,10 @@
         { "q": "automation intern", "limit": 20 },
         { "q": "junior developer", "limit": 20 },
         { "q": "customer support", "limit": 20 },
-        { "q": "technical support", "limit": 20 },
         { "q": "operations intern", "limit": 20 },
         { "q": "fresher", "country": "India", "limit": 20 },
         { "q": "trainee", "country": "India", "limit": 20 },
-        { "q": "intern", "country": "India", "limit": 20 },
-        { "q": "python", "country": "India", "employment_type": "Intern", "limit": 20 },
-        { "q": "qa", "country": "India", "limit": 20 },
-        { "country": "India", "employment_type": "Part Time", "limit": 20 },
-        { "country": "India", "employment_type": "Intern", "limit": 20 }
+        { "q": "intern", "country": "India", "limit": 20 }
       ]
     },
     "remoteok": {
@@ -302,32 +320,40 @@
     },
     "weworkremotely": {
       "enabled": true,
-      "limit": 100
+      "limit": 100,
+      "feeds": [
+        "https://weworkremotely.com/remote-jobs.rss",
+        "https://weworkremotely.com/categories/remote-programming-jobs.rss",
+        "https://weworkremotely.com/categories/remote-customer-support-jobs.rss",
+        "https://weworkremotely.com/categories/remote-devops-sysadmin-jobs.rss"
+      ]
     },
     "arbeitnow": {
       "enabled": true,
-      "limit": 100,
+      "limit": 150,
+      "pages": 3,
       "remote_only": true
     },
     "greenhouse": {
       "enabled": true,
       "remote_or_india_only": true,
       "boards": [
+        { "slug": "ghost", "company": "Ghost" },
+        { "slug": "planetscale", "company": "PlanetScale" },
+        { "slug": "checkr", "company": "Checkr" },
         { "slug": "hackerrank", "company": "HackerRank" },
         { "slug": "grafanalabs", "company": "Grafana Labs" },
         { "slug": "canonical", "company": "Canonical" },
         { "slug": "gitlab", "company": "GitLab" },
         { "slug": "twilio", "company": "Twilio" },
-        { "slug": "cloudflare", "company": "Cloudflare" },
-        { "slug": "elastic", "company": "Elastic" },
-        { "slug": "razorpaysoftwareprivatelimited", "company": "Razorpay" },
-        { "slug": "intercom", "company": "Intercom" }
+        { "slug": "razorpaysoftwareprivatelimited", "company": "Razorpay" }
       ]
     },
     "lever": {
       "enabled": true,
       "remote_or_india_only": true,
       "boards": [
+        { "slug": "fampay", "company": "FamPay" },
         { "slug": "hevodata", "company": "Hevo Data" },
         { "slug": "zeta", "company": "Zeta" },
         { "slug": "meesho", "company": "Meesho" },
@@ -338,13 +364,23 @@
       "enabled": true,
       "remote_or_india_only": true,
       "boards": [
+        { "slug": "n8n", "company": "n8n" },
+        { "slug": "plane", "company": "Plane" },
+        { "slug": "firecrawl", "company": "Firecrawl" },
+        { "slug": "resend", "company": "Resend" },
+        { "slug": "triggerdev", "company": "Trigger.dev" },
+        { "slug": "infisical", "company": "Infisical" },
+        { "slug": "coder", "company": "Coder" },
+        { "slug": "mintlify", "company": "Mintlify" },
+        { "slug": "airbyte", "company": "Airbyte" },
+        { "slug": "railway", "company": "Railway" },
+        { "slug": "modal", "company": "Modal" },
+        { "slug": "vapi", "company": "Vapi" },
+        { "slug": "livekit", "company": "LiveKit" },
+        { "slug": "inkeep", "company": "Inkeep" },
         { "slug": "posthog", "company": "PostHog" },
-        { "slug": "linear", "company": "Linear" },
         { "slug": "supabase", "company": "Supabase" },
-        { "slug": "sentry", "company": "Sentry" },
-        { "slug": "zapier", "company": "Zapier" },
-        { "slug": "replit", "company": "Replit" },
-        { "slug": "langchain", "company": "LangChain" }
+        { "slug": "linear", "company": "Linear" }
       ]
     },
     "smartrecruiters": {

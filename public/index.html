@@ -212,9 +212,10 @@
       <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
         <span id="resultCount">Loading jobs…</span>
         <select id="sourceFilter" onchange="render()" style="width:auto; padding:4px 8px; font-size:12px;">
-          <option value="all">All Sources (Boards + Direct ATS)</option>
-          <option value="direct_ats">Direct Career Pages Only</option>
-          <option value="board">Remote Job Boards Only</option>
+          <option value="all">All 14 Sources</option>
+          <option value="startup_board">Startup Boards (Hasjob / HN)</option>
+          <option value="direct_ats">Direct Career Pages (ATS)</option>
+          <option value="board">Remote Job Boards</option>
         </select>
         <select id="freshFilter" onchange="render()" style="width:auto; padding:4px 8px; font-size:12px;">
           <option value="all">Posted: Any time</option>
@@ -234,6 +235,16 @@
           0-Exp / Intern / Fresher Only
         </label>
       </div>
+    </div>
+    <div id="sourcePills" class="chips" style="margin-bottom:10px;"></div>
+    <div class="panel" style="padding:10px 12px; margin-bottom:12px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:12px;">
+      <strong style="color:var(--muted); margin-right:4px;">1-Click Early Search (login/CAPTCHA sites):</strong>
+      <a class="btn btn-sm" href="https://internshala.com/internships/work-from-home-python,web-development,software-development,testing-internships/stipend-10000/" target="_blank" rel="noopener noreferrer">Internshala (WFH Paid) ↗</a>
+      <a class="btn btn-sm" href="https://wellfound.com/jobs" target="_blank" rel="noopener noreferrer">Wellfound Startups ↗</a>
+      <a class="btn btn-sm" href="https://www.workatastartup.com/jobs" target="_blank" rel="noopener noreferrer">YC Work at a Startup ↗</a>
+      <a class="btn btn-sm" href="https://unstop.com/internships?oppstatus=open&workType=wfh" target="_blank" rel="noopener noreferrer">Unstop (WFH) ↗</a>
+      <a class="btn btn-sm" href="https://cutshort.io/jobs/remote-jobs" target="_blank" rel="noopener noreferrer">Cutshort Remote ↗</a>
+      <a class="btn btn-sm" href="https://www.linkedin.com/jobs/search/?keywords=python%20OR%20qa%20OR%20automation%20OR%20n8n&location=India&f_WT=2&f_E=1%2C2&f_TPR=r86400&sortBy=DD" target="_blank" rel="noopener noreferrer">LinkedIn (&lt;24h Entry Remote) ↗</a>
     </div>
     <div class="job-list" id="jobList"></div>
   </div>
@@ -562,8 +573,23 @@ function getFilteredJobs() {
     const skillBonus = (j.resume_match !== null && j.resume_match !== undefined) ? j.resume_match * 0.35 : (j.skill_match_pct || 0) * 0.3;
     const tierBonus = (j.company_tier || 'startup_mid') === 'startup_mid' ? 10 : -15;
     const zeroBonus = j.is_zero_exp_friendly ? 16 : (j.is_experienced_role ? -20 : 0);
-    return (j.fit_score || 0) * 0.55 + freshBonus + skillBonus + tierBonus + zeroBonus;
+    const directBonus = j.source_kind === 'direct_ats' || j.source_kind === 'startup_board' ? 14 : 0;
+    return (j.fit_score || 0) * 0.5 + freshBonus + skillBonus + tierBonus + zeroBonus + directBonus;
   };
+  // Render clickable per-source breakdown pills before applying single-source filter
+  const counts = {};
+  list.forEach(j => { const s = j.source || 'Other'; counts[s] = (counts[s] || 0) + 1; });
+  const pillEntries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  const pillsEl = document.getElementById('sourcePills');
+  if (pillsEl) {
+    pillsEl.innerHTML = (pillEntries.length > 1 || window.ACTIVE_SOURCE_NAME)
+      ? `<button class="btn btn-sm ${!window.ACTIVE_SOURCE_NAME ? 'btn-active' : ''}" onclick="setSourcePill('')">All (${list.length})</button>` +
+        pillEntries.map(([src, cnt]) => `<button class="btn btn-sm ${window.ACTIVE_SOURCE_NAME===src ? 'btn-active' : ''}" onclick="setSourcePill('${esc(src)}')">${esc(src)} (${cnt})</button>`).join('')
+      : '';
+  }
+  if (window.ACTIVE_SOURCE_NAME) {
+    list = list.filter(j => j.source === window.ACTIVE_SOURCE_NAME);
+  }
   list.sort((a, b) => {
     if (sortBy === 'early') return earlyScore(b) - earlyScore(a);
     if (sortBy === 'resume') {
@@ -580,6 +606,12 @@ function getFilteredJobs() {
     return (b.fit_score - a.fit_score) || (b.trust_score - a.trust_score);
   });
   return list;
+}
+
+window.ACTIVE_SOURCE_NAME = '';
+function setSourcePill(src) {
+  window.ACTIVE_SOURCE_NAME = (window.ACTIVE_SOURCE_NAME === src) ? '' : src;
+  render();
 }
 
 function render() {

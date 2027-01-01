@@ -130,27 +130,37 @@ def _is_remote_or_india(location: str, workplace: str = "", is_remote: bool = Fa
 
 def fetch_remotive(cfg: dict[str, Any]) -> list[dict[str, Any]]:
     limit = int(cfg.get("limit", 50))
-    data = json.loads(_http_get(f"https://remotive.com/api/remote-jobs?limit={limit}"))
+    categories = cfg.get("categories") or [None]
+    seen_urls: set[str] = set()
     out = []
-    for j in data.get("jobs", []):
-        job_url = j.get("url") or ""
-        pub_d, pub_iso = _normalize_iso_and_date(j.get("publication_date"))
-        out.append({
-            "id": _make_id("remotive", str(j.get("id", "")), job_url),
-            "source": "Remotive",
-            "source_kind": "board",
-            "title": (j.get("title") or "").strip(),
-            "company": (j.get("company_name") or "").strip(),
-            "url": job_url,
-            "location": (j.get("candidate_required_location") or "Remote").strip(),
-            "employment_type": (j.get("job_type") or "").strip(),
-            "seniority": "",
-            "salary": (j.get("salary") or "").strip(),
-            "tags": [t for t in (j.get("tags") or []) if isinstance(t, str)][:8] + ([j["category"]] if j.get("category") else []),
-            "published_at": pub_d,
-            "published_at_iso": pub_iso,
-            "description": j.get("description") or "",
-        })
+    for cat in categories:
+        url = f"https://remotive.com/api/remote-jobs?limit={limit}" + (f"&category={urllib.parse.quote(cat)}" if cat else "")
+        try:
+            data = json.loads(_http_get(url))
+        except Exception:
+            continue
+        for j in data.get("jobs", []):
+            job_url = j.get("url") or ""
+            if not job_url or job_url in seen_urls:
+                continue
+            seen_urls.add(job_url)
+            pub_d, pub_iso = _normalize_iso_and_date(j.get("publication_date"))
+            out.append({
+                "id": _make_id("remotive", str(j.get("id", "")), job_url),
+                "source": "Remotive",
+                "source_kind": "board",
+                "title": (j.get("title") or "").strip(),
+                "company": (j.get("company_name") or "").strip(),
+                "url": job_url,
+                "location": (j.get("candidate_required_location") or "Remote").strip(),
+                "employment_type": (j.get("job_type") or "").strip(),
+                "seniority": "",
+                "salary": (j.get("salary") or "").strip(),
+                "tags": [t for t in (j.get("tags") or []) if isinstance(t, str)][:8] + ([j["category"]] if j.get("category") else []),
+                "published_at": pub_d,
+                "published_at_iso": pub_iso,
+                "description": j.get("description") or "",
+            })
     return out
 
 
@@ -268,71 +278,90 @@ def fetch_remoteok(cfg: dict[str, Any]) -> list[dict[str, Any]]:
 
 def fetch_weworkremotely(cfg: dict[str, Any]) -> list[dict[str, Any]]:
     limit = int(cfg.get("limit", 100))
-    raw = _http_get("https://weworkremotely.com/remote-jobs.rss")
-    root = ET.fromstring(raw)
+    feeds = cfg.get("feeds") or ["https://weworkremotely.com/remote-jobs.rss"]
+    seen_urls: set[str] = set()
     out = []
-    for item in root.findall("./channel/item")[:limit]:
-        full_title = (item.findtext("title") or "").strip()
-        if ":" in full_title:
-            company, title = [p.strip() for p in full_title.split(":", 1)]
-        else:
-            company, title = "", full_title
-        job_url = (item.findtext("link") or item.findtext("guid") or "").strip()
-        skills_raw = item.findtext("skills") or ""
-        cat = item.findtext("category") or ""
-        tags = [s.strip() for s in skills_raw.split(",") if s.strip()][:6]
-        if cat:
-            tags.append(cat.strip())
-        pub_d, pub_iso = _normalize_iso_and_date(item.findtext("pubDate"))
-        out.append({
-            "id": _make_id("wwr", item.findtext("guid") or "", job_url),
-            "source": "WeWorkRemotely",
-            "source_kind": "board",
-            "title": title,
-            "company": company,
-            "url": job_url,
-            "location": (item.findtext("region") or "Worldwide").strip(),
-            "employment_type": (item.findtext("type") or "").strip(),
-            "seniority": "",
-            "salary": "",
-            "tags": tags,
-            "published_at": pub_d,
-            "published_at_iso": pub_iso,
-            "description": item.findtext("description") or "",
-        })
+    for feed_url in feeds:
+        try:
+            raw = _http_get(feed_url)
+            root = ET.fromstring(raw)
+        except Exception:
+            continue
+        for item in root.findall("./channel/item")[:limit]:
+            job_url = (item.findtext("link") or item.findtext("guid") or "").strip()
+            if not job_url or job_url in seen_urls:
+                continue
+            seen_urls.add(job_url)
+            full_title = (item.findtext("title") or "").strip()
+            if ":" in full_title:
+                company, title = [p.strip() for p in full_title.split(":", 1)]
+            else:
+                company, title = "", full_title
+            skills_raw = item.findtext("skills") or ""
+            cat = item.findtext("category") or ""
+            tags = [s.strip() for s in skills_raw.split(",") if s.strip()][:6]
+            if cat:
+                tags.append(cat.strip())
+            pub_d, pub_iso = _normalize_iso_and_date(item.findtext("pubDate"))
+            out.append({
+                "id": _make_id("wwr", item.findtext("guid") or "", job_url),
+                "source": "WeWorkRemotely",
+                "source_kind": "board",
+                "title": title,
+                "company": company,
+                "url": job_url,
+                "location": (item.findtext("region") or "Worldwide").strip(),
+                "employment_type": (item.findtext("type") or "").strip(),
+                "seniority": "",
+                "salary": "",
+                "tags": tags,
+                "published_at": pub_d,
+                "published_at_iso": pub_iso,
+                "description": item.findtext("description") or "",
+            })
     return out
 
 
 def fetch_arbeitnow(cfg: dict[str, Any]) -> list[dict[str, Any]]:
-    limit = int(cfg.get("limit", 100))
+    limit = int(cfg.get("limit", 150))
+    pages = int(cfg.get("pages", 3))
     remote_only = bool(cfg.get("remote_only", True))
-    data = json.loads(_http_get("https://www.arbeitnow.com/api/job-board-api"))
+    seen_urls: set[str] = set()
     out = []
-    for j in (data.get("data") or [])[:limit * 3]:
-        if remote_only and not j.get("remote"):
-            continue
-        job_url = j.get("url") or ""
-        jtypes = j.get("job_types") or []
-        emp = ", ".join(str(x) for x in jtypes) if isinstance(jtypes, list) else str(jtypes)
-        pub_d, pub_iso = _normalize_iso_and_date(j.get("created_at"))
-        out.append({
-            "id": _make_id("arbeitnow", str(j.get("slug", "")), job_url),
-            "source": "Arbeitnow",
-            "source_kind": "board",
-            "title": (j.get("title") or "").strip(),
-            "company": (j.get("company_name") or "").strip(),
-            "url": job_url,
-            "location": (j.get("location") or "Remote").strip(),
-            "employment_type": emp,
-            "seniority": "",
-            "salary": "",
-            "tags": [str(t) for t in (j.get("tags") or [])][:6],
-            "published_at": pub_d,
-            "published_at_iso": pub_iso,
-            "description": j.get("description") or "",
-        })
-        if len(out) >= limit:
+    for page in range(1, pages + 1):
+        try:
+            url = f"https://www.arbeitnow.com/api/job-board-api?page={page}"
+            data = json.loads(_http_get(url))
+        except Exception:
             break
+        for j in (data.get("data") or []):
+            if remote_only and not j.get("remote"):
+                continue
+            job_url = j.get("url") or ""
+            if not job_url or job_url in seen_urls:
+                continue
+            seen_urls.add(job_url)
+            jtypes = j.get("job_types") or []
+            emp = ", ".join(str(x) for x in jtypes) if isinstance(jtypes, list) else str(jtypes)
+            pub_d, pub_iso = _normalize_iso_and_date(j.get("created_at"))
+            out.append({
+                "id": _make_id("arbeitnow", str(j.get("slug", "")), job_url),
+                "source": "Arbeitnow",
+                "source_kind": "board",
+                "title": (j.get("title") or "").strip(),
+                "company": (j.get("company_name") or "").strip(),
+                "url": job_url,
+                "location": (j.get("location") or "Remote").strip(),
+                "employment_type": emp,
+                "seniority": "",
+                "salary": "",
+                "tags": [str(t) for t in (j.get("tags") or [])][:6],
+                "published_at": pub_d,
+                "published_at_iso": pub_iso,
+                "description": j.get("description") or "",
+            })
+            if len(out) >= limit:
+                return out
     return out
 
 
@@ -540,7 +569,189 @@ def fetch_smartrecruiters(cfg: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+# ---------------------------------------------------------------------------
+# Additional Startup & Indie Boards (Hasjob, HN Who is Hiring, Working Nomads, NoDesk)
+# ---------------------------------------------------------------------------
+
+def fetch_hasjob(cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    """India's direct startup job board (Atom feed, zero API key)."""
+    limit = int(cfg.get("limit", 40))
+    raw = _http_get("https://hasjob.co/feed", timeout=12)
+    root = ET.fromstring(raw)
+    ns = {"a": "http://www.w3.org/2005/Atom"}
+    out = []
+    for entry in root.findall("a:entry", ns)[:limit]:
+        title = (entry.findtext("a:title", "", ns) or "").strip()
+        link_el = entry.find("a:link", ns)
+        job_url = (link_el.attrib.get("href", "") if link_el is not None else "").strip()
+        if not title or not job_url:
+            continue
+        author_el = entry.find("a:author/a:name", ns)
+        company = (author_el.text if author_el is not None and author_el.text else "").strip()
+        if not company:
+            # Extract domain slug from https://hasjob.co/myconsentapp.in/81wze
+            parts = job_url.split("/")
+            company = parts[3].split(".")[0].title() if len(parts) > 3 else "Indian Startup"
+        content = entry.findtext("a:content", "", ns) or entry.findtext("a:summary", "", ns) or ""
+        pub_d, pub_iso = _normalize_iso_and_date(entry.findtext("a:published", "", ns) or entry.findtext("a:updated", "", ns))
+        out.append({
+            "id": _make_id("hasjob", entry.findtext("a:id", "", ns), job_url),
+            "source": "Hasjob (India Startups)",
+            "source_kind": "startup_board",
+            "title": title,
+            "company": company,
+            "url": job_url,
+            "location": "India",
+            "employment_type": "",
+            "seniority": "",
+            "salary": "",
+            "tags": ["India Startup", "Hasjob"],
+            "published_at": pub_d,
+            "published_at_iso": pub_iso,
+            "description": content,
+        })
+    return out
+
+
+def fetch_hn_whoishiring(cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    """Direct startup founder hiring posts from latest 'Ask HN: Who is hiring?' thread."""
+    import html as html_lib
+    import re as _re
+
+    limit = int(cfg.get("limit", 120))
+    story_data = json.loads(
+        _http_get("https://hn.algolia.com/api/v1/search_by_date?query=%22Ask+HN:+Who+is+hiring%22&tags=story,author_whoishiring&hitsPerPage=1", timeout=12)
+    )
+    hits = story_data.get("hits") or []
+    if not hits:
+        return []
+    story_id = int(hits[0]["objectID"])
+    data = json.loads(
+        _http_get(f"https://hn.algolia.com/api/v1/search_by_date?tags=comment,story_{story_id}&hitsPerPage={limit}", timeout=14)
+    )
+    out = []
+    for c in data.get("hits") or []:
+        # Only top-level hiring posts (ignore replies/questions)
+        if c.get("parent_id") != story_id:
+            continue
+        raw_html = c.get("comment_text") or ""
+        text = html_lib.unescape(_re.sub(r"<p>", "\n", raw_html))
+        text = _re.sub(r"<[^>]+>", " ", text)
+        text = _re.sub(r"[ \t]+", " ", text).strip()
+        if len(text) < 80:
+            continue
+        first_line = text.splitlines()[0].strip()
+        # Filter to posts mentioning remote / worldwide / India / async / intern / junior
+        low = text.lower()
+        if not any(k in low for k in ("remote", "worldwide", "india", "anywhere", "global", "intern")):
+            continue
+        parts = [p.strip() for p in first_line.split("|") if p.strip()]
+        company = parts[0][:45] if parts else "HN Startup"
+        # Heuristic role + location extraction from pipe-separated HN header
+        title = "Startup Role (see post)"
+        loc = "Remote"
+        for p in parts[1:]:
+            pl = p.lower()
+            if any(k in pl for k in ("remote", "india", "worldwide", "anywhere", "apac", "global", "us", "eu", "uk", "nyc", "sf")):
+                loc = p[:60]
+            elif title == "Startup Role (see post)" and len(p) >= 4 and not p.startswith("$"):
+                title = p[:85]
+        if title == "Startup Role (see post)" and len(parts) >= 2:
+            title = parts[1][:85]
+        cid = str(c.get("objectID") or "")
+        job_url = f"https://news.ycombinator.com/item?id={cid}"
+        pub_d, pub_iso = _normalize_iso_and_date(c.get("created_at"))
+        out.append({
+            "id": _make_id("hn", cid, job_url),
+            "source": "HN Who is Hiring",
+            "source_kind": "startup_board",
+            "title": title,
+            "company": company,
+            "url": job_url,
+            "location": loc,
+            "employment_type": "",
+            "seniority": "",
+            "salary": "",
+            "tags": ["Startup Founder Post", "Direct"],
+            "published_at": pub_d,
+            "published_at_iso": pub_iso,
+            "description": text[:2000],
+        })
+    return out
+
+
+def fetch_workingnomads(cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    limit = int(cfg.get("limit", 80))
+    data = json.loads(_http_get("https://www.workingnomads.com/api/exposed_jobs/", timeout=12))
+    out = []
+    for j in (data if isinstance(data, list) else [])[:limit]:
+        job_url = (j.get("url") or "").strip()
+        if not job_url:
+            continue
+        pub_d, pub_iso = _normalize_iso_and_date(j.get("pub_date"))
+        tags_raw = j.get("tags") or ""
+        tags = [t.strip() for t in str(tags_raw).split(",") if t.strip()][:6]
+        cat = (j.get("category_name") or "").strip()
+        if cat:
+            tags.append(cat)
+        out.append({
+            "id": _make_id("workingnomads", "", job_url),
+            "source": "WorkingNomads",
+            "source_kind": "board",
+            "title": (j.get("title") or "").strip(),
+            "company": (j.get("company_name") or "").strip(),
+            "url": job_url,
+            "location": (j.get("location") or "Worldwide").strip(),
+            "employment_type": "",
+            "seniority": "",
+            "salary": "",
+            "tags": tags,
+            "published_at": pub_d,
+            "published_at_iso": pub_iso,
+            "description": j.get("description") or "",
+        })
+    return out
+
+
+def fetch_nodesk(cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    limit = int(cfg.get("limit", 30))
+    raw = _http_get("https://nodesk.co/remote-jobs/index.xml", timeout=12)
+    root = ET.fromstring(raw)
+    out = []
+    for item in root.findall("./channel/item")[:limit]:
+        full_title = (item.findtext("title") or "").strip()
+        if " at " in full_title:
+            title, company = [p.strip() for p in full_title.rsplit(" at ", 1)]
+        else:
+            title, company = full_title, ""
+        job_url = (item.findtext("link") or item.findtext("guid") or "").strip()
+        if not job_url:
+            continue
+        pub_d, pub_iso = _normalize_iso_and_date(item.findtext("pubDate"))
+        out.append({
+            "id": _make_id("nodesk", item.findtext("guid") or "", job_url),
+            "source": "NoDesk",
+            "source_kind": "board",
+            "title": title,
+            "company": company,
+            "url": job_url,
+            "location": "Remote",
+            "employment_type": "",
+            "seniority": "",
+            "salary": "",
+            "tags": ["Remote"],
+            "published_at": pub_d,
+            "published_at_iso": pub_iso,
+            "description": item.findtext("description") or "",
+        })
+    return out
+
+
 FETCHERS = {
+    "hasjob": fetch_hasjob,
+    "hn_whoishiring": fetch_hn_whoishiring,
+    "workingnomads": fetch_workingnomads,
+    "nodesk": fetch_nodesk,
     "remotive": fetch_remotive,
     "jobicy": fetch_jobicy,
     "himalayas": fetch_himalayas,
@@ -555,7 +766,7 @@ FETCHERS = {
 
 
 def fetch_all_sources(config: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
-    """Fetch jobs from all enabled boards and direct ATS career pages in parallel."""
+    """Fetch jobs from all enabled boards, startup threads, and direct ATS pages in parallel."""
     src_cfg = config.get("sources", {})
     all_jobs: list[dict[str, Any]] = []
     stats: dict[str, dict[str, Any]] = {}
@@ -576,7 +787,7 @@ def fetch_all_sources(config: dict[str, Any]) -> tuple[list[dict[str, Any]], dic
             return name, [], {"ok": False, "fetched": 0, "error": f"{type(exc).__name__}: {exc}"}
 
     if to_run:
-        with ThreadPoolExecutor(max_workers=min(10, len(to_run))) as pool:
+        with ThreadPoolExecutor(max_workers=min(14, len(to_run))) as pool:
             futures = [pool.submit(_run_one, name, fn, s) for name, fn, s in to_run]
             for fut in as_completed(futures):
                 name, items, st = fut.result()

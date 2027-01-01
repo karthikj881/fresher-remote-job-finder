@@ -491,6 +491,9 @@ def evaluate_job(job: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
     if source_kind == "direct_ats":
         trust_score += 12
         trust_bonuses.append("Direct company career page (first-party ATS)")
+    elif source_kind == "startup_board":
+        trust_score += 10
+        trust_bonuses.append("Direct startup hiring board (founder/team posted)")
     elif source in TRUSTED_SOURCES:
         trust_score += 8
         trust_bonuses.append(f"Listed on {source}")
