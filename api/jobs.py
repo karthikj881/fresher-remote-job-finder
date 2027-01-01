@@ -59,11 +59,17 @@ def _slim_job(j: dict[str, Any], now: datetime) -> dict[str, Any]:
         "employment_type": j.get("employment_type", "full_time"),
         "category": j.get("category", "other"),
         "category_label": j.get("category_label", "Other"),
+        "company_tier": j.get("company_tier", "startup_mid"),
         "salary": j.get("salary", ""),
         "published_at": j.get("published_at", ""),
         "published_at_iso": pub_iso,
         "age_hours": _age_hours(pub_iso, now),
         "is_fresher_friendly": bool(j.get("is_fresher_friendly")),
+        "is_zero_exp_friendly": bool(j.get("is_zero_exp_friendly")),
+        "is_experienced_role": bool(j.get("is_experienced_role")),
+        "required_years": j.get("required_years"),
+        "skill_match_pct": int(j.get("skill_match_pct", 0)),
+        "matched_skills": j.get("matched_skills", [])[:8],
         "is_senior": bool(j.get("is_senior")),
         "is_english": bool(j.get("is_english", True)),
         "trust_score": int(j.get("trust_score", 0)),
@@ -84,13 +90,14 @@ def fetch_and_filter() -> dict[str, Any]:
     config = _load_config()
     raw_jobs, source_stats = fetch_all_sources(config)
     evaluated = [evaluate_job(j, config) for j in raw_jobs]
-    # Prefer clean jobs, then direct company ATS over aggregators on dedup tie, then newest, then fit
+    # Prefer clean jobs, then 0-exp startups, then direct ATS, then newest, then fit
     evaluated.sort(
         key=lambda x: (
             not x.get("is_blocked", False),
-            x.get("source_kind") == "direct_ats",
-            x.get("published_at_iso") or x.get("published_at") or "",
+            x.get("company_tier") == "startup_mid",
+            x.get("is_zero_exp_friendly", False),
             x.get("fit_score", 0),
+            x.get("published_at_iso") or x.get("published_at") or "",
         ),
         reverse=True,
     )
@@ -120,12 +127,14 @@ def fetch_and_filter() -> dict[str, Any]:
 
     direct_count = sum(1 for j in clean if j["source_kind"] == "direct_ats")
     fresh_24h = sum(1 for j in clean if j["age_hours"] is not None and j["age_hours"] <= 24)
+    startup_zero = sum(1 for j in clean if j["company_tier"] == "startup_mid" and j["is_zero_exp_friendly"])
     return {
         "meta": {
             "last_run_at": now.isoformat(timespec="seconds").replace("+00:00", "Z"),
             "fetched_count": len(raw_jobs),
             "unique_count": len(seen),
             "clean_count": len(clean),
+            "startup_zero_exp_count": startup_zero,
             "direct_ats_count": direct_count,
             "fresh_24h_count": fresh_24h,
             "blocked_count": len(blocked_scam_or_gig) + len(blocked_other),

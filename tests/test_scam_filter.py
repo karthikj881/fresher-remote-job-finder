@@ -128,6 +128,43 @@ class TestScamFilterAndScoring(unittest.TestCase):
         )
         self.assertTrue(res["is_blocked"])
 
+    def test_startup_tier_and_zero_exp_scoring(self):
+        startup_job = {
+            "id": "st1",
+            "source": "Himalayas",
+            "title": "QA Testing & Playwright Intern",
+            "company": "Rezifi",
+            "url": "https://himalayas.app/companies/rezifi/jobs/qa",
+            "location": "India",
+            "employment_type": "Intern",
+            "seniority": "Entry-level",
+            "salary": "₹20,000/mo",
+            "tags": ["QA", "Python"],
+            "description": "0-1 years experience welcome. Work on Python, Playwright, browser testing, and REST APIs at our fast-growing startup. Full mentorship provided for freshers.",
+        }
+        ev = evaluate_job(startup_job, CONFIG)
+        self.assertEqual(ev["company_tier"], "startup_mid")
+        self.assertTrue(ev["is_zero_exp_friendly"])
+        self.assertIn("playwright", ev["matched_skills"])
+        self.assertIn("python", ev["matched_skills"])
+
+        mnc_exp_job = {
+            "id": "mnc1",
+            "source": "Greenhouse (Direct)",
+            "title": "Support Engineer 2",
+            "company": "Twilio",
+            "url": "https://boards.greenhouse.io/twilio/1",
+            "location": "India",
+            "employment_type": "Full Time",
+            "tags": [],
+            "description": "Requires 3+ years of experience supporting enterprise APIs and distributed cloud platforms. " * 4,
+        }
+        ev2 = evaluate_job(mnc_exp_job, CONFIG)
+        self.assertEqual(ev2["company_tier"], "mnc_enterprise")
+        self.assertFalse(ev2["is_zero_exp_friendly"])
+        self.assertTrue(ev2["is_experienced_role"])
+        self.assertGreaterEqual(ev2["required_years"], 3)
+
     def test_location_classification(self):
         self.assertEqual(classify_location("India"), "india_ok")
         self.assertEqual(classify_location("USA, UK, India, Canada"), "india_ok")

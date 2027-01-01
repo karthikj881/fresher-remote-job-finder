@@ -224,10 +224,16 @@
           <option value="168">Last 7 days</option>
         </select>
       </div>
-      <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
-        <input type="checkbox" id="fresherOnly" onchange="render()" style="width:auto;" />
-        Fresher / Entry-level badge only
-      </label>
+      <div style="display:flex; flex-wrap:wrap; align-items:center; gap:12px;">
+        <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer;">
+          <input type="checkbox" id="startupOnly" checked onchange="render()" style="width:auto;" />
+          Startups &amp; Mid-Size Only (hide MNCs)
+        </label>
+        <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer;">
+          <input type="checkbox" id="fresherOnly" checked onchange="render()" style="width:auto;" />
+          0-Exp / Intern / Fresher Only
+        </label>
+      </div>
     </div>
     <div class="job-list" id="jobList"></div>
   </div>
@@ -492,9 +498,9 @@ function freshBadge(h) {
 function updateStats() {
   const clean = JOBS.filter(j => !j.is_blocked && j.user_status !== 'dismissed');
   const blocked = JOBS.filter(j => j.is_blocked);
-  const direct = clean.filter(j => j.source_kind === 'direct_ats');
+  const startupZero = clean.filter(j => (j.company_tier || 'startup_mid') === 'startup_mid' && j.is_zero_exp_friendly);
   const fresh24 = clean.filter(j => { const h = getAgeHours(j); return h !== null && h <= 24; });
-  const iw = clean.filter(j => ['india_ok','worldwide','apac'].includes(j.location_eligibility));
+  const iw = clean.filter(j => ['india_ok','worldwide','apac'].includes(j.location_eligibility) && (j.company_tier || 'startup_mid') === 'startup_mid');
   const saved = JOBS.filter(j => j.user_status === 'saved');
   const applied = JOBS.filter(j => j.user_status === 'applied');
 
@@ -504,12 +510,12 @@ function updateStats() {
   document.getElementById('tBlocked').textContent = blocked.length;
 
   const rt = (META.last_run_at || '—').replace('T', ' ').slice(0, 19);
-  document.getElementById('metaLine').textContent = `6 job boards + 33 direct company career pages · Scam & AI-gig filtered · Updated: ${rt} UTC`;
+  document.getElementById('metaLine').textContent = `0-Exp Fresher & Startup/Mid-Size Mode · Scam & AI-gig filtered · Updated: ${rt} UTC`;
 
   document.getElementById('statsGrid').innerHTML = `
-    <div class="stat"><div class="stat-val" style="color:var(--success)">${fresh24.length}</div><div class="stat-lbl">Fresh (&lt;24h — Apply Early!)</div></div>
-    <div class="stat"><div class="stat-val" style="color:var(--primary)">${direct.length}</div><div class="stat-lbl">Direct Career Pages</div></div>
-    <div class="stat"><div class="stat-val" style="color:var(--info)">${iw.length}</div><div class="stat-lbl">India OK / Global / APAC</div></div>
+    <div class="stat"><div class="stat-val" style="color:var(--success)">${startupZero.length}</div><div class="stat-lbl">0-Exp Startup / Mid Roles</div></div>
+    <div class="stat"><div class="stat-val" style="color:var(--primary)">${fresh24.length}</div><div class="stat-lbl">Fresh (&lt;24h — Apply Early!)</div></div>
+    <div class="stat"><div class="stat-val" style="color:var(--info)">${iw.length}</div><div class="stat-lbl">India OK / Global Startups</div></div>
     <div class="stat"><div class="stat-val" style="color:var(--danger)">${META.blocked_count || blocked.length}</div><div class="stat-lbl">Blocked / Filtered</div></div>
     <div class="stat"><div class="stat-val">${applied.length}</div><div class="stat-lbl">Applied</div></div>
   `;
@@ -522,6 +528,7 @@ function getFilteredJobs() {
   const loc = document.getElementById('locFilter').value;
   const srcKind = document.getElementById('sourceFilter').value;
   const freshMax = document.getElementById('freshFilter').value;
+  const startupOnly = document.getElementById('startupOnly').checked;
   const fresherOnly = document.getElementById('fresherOnly').checked;
   const sortBy = document.getElementById('sortBy').value;
 
@@ -543,21 +550,27 @@ function getFilteredJobs() {
       const cap = Number(freshMax);
       list = list.filter(j => { const h = getAgeHours(j); return h !== null && h <= cap; });
     }
-    if (fresherOnly) list = list.filter(j => j.is_fresher_friendly);
+    if (startupOnly) list = list.filter(j => (j.company_tier || 'startup_mid') === 'startup_mid');
+    if (fresherOnly) list = list.filter(j => j.is_zero_exp_friendly || (j.is_fresher_friendly && !j.is_experienced_role));
   }
   if (q) {
-    list = list.filter(j => `${j.title} ${j.company} ${j.snippet} ${(j.tags||[]).join(' ')} ${j.location} ${j.source} ${(j.blocked_reasons||[]).join(' ')}`.toLowerCase().includes(q));
+    list = list.filter(j => `${j.title} ${j.company} ${j.snippet} ${(j.tags||[]).join(' ')} ${(j.matched_skills||[]).join(' ')} ${j.location} ${j.source} ${(j.blocked_reasons||[]).join(' ')}`.toLowerCase().includes(q));
   }
   const earlyScore = (j) => {
     const h = getAgeHours(j);
-    const freshBonus = h === null ? 0 : (h <= 6 ? 45 : h <= 24 ? 32 : h <= 72 ? 20 : h <= 168 ? 10 : 0);
-    const directBonus = j.source_kind === 'direct_ats' ? 12 : 0;
-    const resBonus = (j.resume_match !== null && j.resume_match !== undefined) ? j.resume_match * 0.25 : 0;
-    return (j.fit_score || 0) * 0.6 + freshBonus + directBonus + resBonus;
+    const freshBonus = h === null ? 0 : (h <= 6 ? 40 : h <= 24 ? 28 : h <= 72 ? 18 : h <= 168 ? 10 : 0);
+    const skillBonus = (j.resume_match !== null && j.resume_match !== undefined) ? j.resume_match * 0.35 : (j.skill_match_pct || 0) * 0.3;
+    const tierBonus = (j.company_tier || 'startup_mid') === 'startup_mid' ? 10 : -15;
+    const zeroBonus = j.is_zero_exp_friendly ? 16 : (j.is_experienced_role ? -20 : 0);
+    return (j.fit_score || 0) * 0.55 + freshBonus + skillBonus + tierBonus + zeroBonus;
   };
   list.sort((a, b) => {
     if (sortBy === 'early') return earlyScore(b) - earlyScore(a);
-    if (sortBy === 'resume') return ((b.resume_match ?? -1) - (a.resume_match ?? -1)) || (earlyScore(b) - earlyScore(a));
+    if (sortBy === 'resume') {
+      const ra = a.resume_match ?? a.skill_match_pct ?? 0;
+      const rb = b.resume_match ?? b.skill_match_pct ?? 0;
+      return (rb - ra) || (earlyScore(b) - earlyScore(a));
+    }
     if (sortBy === 'trust') return (b.trust_score - a.trust_score) || (b.fit_score - a.fit_score);
     if (sortBy === 'newest') {
       const ha = getAgeHours(a) ?? 999999;
@@ -576,18 +589,26 @@ function render() {
   document.getElementById('resultCount').textContent = `Showing ${list.length} job${list.length === 1 ? '' : 's'}`;
   const container = document.getElementById('jobList');
   if (!list.length) {
-    container.innerHTML = `<div class="panel empty">No jobs match your current filters. Try widening the Posted freshness window or switching Source / Location.</div>`;
+    container.innerHTML = `<div class="panel empty">No jobs match your current filters. Try unchecking "0-Exp Only" or switching Location to "All Locations".</div>`;
     return;
   }
   container.innerHTML = list.map(j => {
     const ageH = getAgeHours(j);
     const trustCls = j.trust_score >= 80 ? 'b-success' : j.trust_score >= 55 ? 'b-warn' : 'b-danger';
     const fitCls = j.fit_score >= 75 ? 'b-success' : j.fit_score >= 55 ? 'b-info' : 'b-neutral';
-    const directBadge = j.source_kind === 'direct_ats' ? '<span class="badge b-info">🏛 Direct Career Page</span>' : '';
-    const resBadge = (j.resume_match !== null && j.resume_match !== undefined)
-      ? `<span class="badge ${j.resume_match >= 65 ? 'b-success' : j.resume_match >= 40 ? 'b-info' : 'b-neutral'}">Resume ${j.resume_match}%</span>` : '';
-    const matchChips = (!j.is_blocked && (j.resume_matched||[]).length)
-      ? `<div class="chips">${j.resume_matched.map(s=>`<span class="chip chip-match">✓ ${esc(s)}</span>`).join('')}${(j.resume_missing||[]).slice(0,3).map(s=>`<span class="chip">+ ${esc(s)}</span>`).join('')}</div>` : '';
+    const tierBadge = j.company_tier === 'mnc_enterprise'
+      ? '<span class="badge b-warn">Large / MNC</span>'
+      : '<span class="badge b-success">Startup / Mid</span>';
+    const directBadge = j.source_kind === 'direct_ats' ? '<span class="badge b-info">🏛 Direct Page</span>' : '';
+    const activeSkills = (j.resume_matched && j.resume_matched.length) ? j.resume_matched : (j.matched_skills || []);
+    const activePct = (j.resume_match !== null && j.resume_match !== undefined) ? j.resume_match : (j.skill_match_pct || 0);
+    const resBadge = activePct > 0
+      ? `<span class="badge ${activePct >= 50 ? 'b-success' : 'b-info'}">Skills ${activePct}%</span>` : '';
+    const expBadge = j.is_zero_exp_friendly
+      ? '<span class="badge b-success">0-Exp Friendly</span>'
+      : (j.required_years ? `<span class="badge b-warn">${j.required_years}+ yrs</span>` : (j.is_fresher_friendly ? '<span class="badge b-info">Junior</span>' : ''));
+    const matchChips = (!j.is_blocked && activeSkills.length)
+      ? `<div class="chips">${activeSkills.slice(0,6).map(s=>`<span class="chip chip-match">✓ ${esc(s)}</span>`).join('')}${(j.resume_missing||[]).slice(0,2).map(s=>`<span class="chip">+ ${esc(s)}</span>`).join('')}</div>` : '';
     const reasonsHtml = j.is_blocked
       ? `<div class="reasons" style="color:var(--danger)"><strong>Filtered reason:</strong> ${esc((j.blocked_reasons || []).join(' · '))}</div>`
       : `<div class="reasons">${(j.fit_reasons || []).slice(0,4).map(r => '✓ ' + esc(r)).join(' &nbsp;·&nbsp; ')}</div>`;
@@ -610,11 +631,12 @@ function render() {
           </div>
           <div class="scores">
             ${!j.is_blocked ? freshBadge(ageH) : ''}
+            ${!j.is_blocked ? tierBadge : ''}
+            ${!j.is_blocked ? expBadge : ''}
             ${directBadge}
             ${resBadge}
             <span class="badge ${fitCls}">Fit ${j.fit_score}</span>
             <span class="badge ${trustCls}">Trust ${j.trust_score}</span>
-            ${j.is_fresher_friendly ? '<span class="badge b-success">Fresher Friendly</span>' : ''}
             ${locBadge(j.location_eligibility)}
           </div>
         </div>

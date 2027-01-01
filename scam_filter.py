@@ -114,20 +114,32 @@ TRUSTED_SOURCES = {
     "arbeitnow",
 }
 
-# Seniority indicators (for fresher filtering)
+# Seniority & experience indicators (strict 0-experience fresher filtering)
 SENIOR_TITLE_RE = re.compile(
     r"\b(senior|sr\.?|staff|principal|lead|manager|director|vp|vice\s+president|head\s+of|architect|distinguished|chief|cxo|cto|cfo|ceo|founding|expert|tier\s*3|level\s*3|l3|l4|l5|iii|iv|v)\b",
     re.IGNORECASE,
 )
+EXPERIENCED_TITLE_RE = re.compile(
+    r"\b(mid[\s-]?level|middle|intermediate|2nd\s+level|level\s*2|tier\s*2|l2|engineer\s+2|developer\s+2|analyst\s+2|ii)\b",
+    re.IGNORECASE,
+)
 HIGH_YEARS_RE = re.compile(
-    r"\b([5-9]|1[0-9])\s*\+?\s*(years?|yrs?)\b.{0,20}\b(experience|exp)\b",
+    r"\b([2-9]|1[0-9])\s*\+?\s*(years?|yrs?)\b.{0,28}\b(?:of\s+)?(?:experience|exp|professional|commercial|hands[\s-]?on|industry|relevant|work)\b",
+    re.IGNORECASE,
+)
+ZERO_EXP_DESC_RE = re.compile(
+    r"\b(no\s+prior\s+experience|0\s*[-–to]+\s*[12]\s*(?:years?|yrs?)|freshers?\s+(?:can|are|welcome)|recent\s+graduate|new\s+graduate|final[\s-]?year|current\s+student|entry[\s-]?level|training\s+provided|we\s+will\s+train|zero\s+experience)\b",
     re.IGNORECASE,
 )
 FRESHER_TITLE_RE = re.compile(
     r"\b(fresher|entry[\s-]?level|junior|jr\.?|associate|graduate|grad|trainee|intern|internship|apprentice|assistant|coordinator|specialist|executive|analyst|representative|support|helpdesk|qa\s+tester|tester|l1|tier\s*1|new\s+grad|early\s+career|0[\s-]+1|0[\s-]+2)\b",
     re.IGNORECASE,
 )
-MID_TITLE_HINTS = re.compile(r"\b(mid[\s-]?level|intermediate|ii)\b", re.IGNORECASE)
+ZERO_EXP_TITLE_RE = re.compile(
+    r"\b(fresher|entry[\s-]?level|intern|internship|trainee|apprentice|graduate|grad|new\s+grad|junior|jr\.?|l1|tier\s*1)\b",
+    re.IGNORECASE,
+)
+MID_TITLE_HINTS = re.compile(r"\b(mid[\s-]?level|middle|intermediate|2nd\s+level|level\s*2|tier\s*2|l2|ii)\b", re.IGNORECASE)
 
 # Non-English / non-target script heuristic (user is looking for English remote roles from India)
 NON_ENGLISH_TITLE_RE = re.compile(
@@ -500,61 +512,120 @@ def evaluate_job(job: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
     category = classify_category(title, tags, clean_desc)
     is_english = is_english_job(title, clean_desc)
 
-    # Experience / seniority assessment
+    # Experience / seniority assessment (strict 0-experience fresher mode)
     raw_seniority = str(job.get("seniority") or "").lower()
+    desc_head = clean_desc[:2200]
+    m_yrs = HIGH_YEARS_RE.search(desc_head)
+    required_years: int | None = int(m_yrs.group(1)) if m_yrs else None
+    has_zero_exp_range = bool(re.search(r"\b0\s*[-–to]+\s*[12]\s*(?:years?|yrs?)\b", desc_head, re.IGNORECASE))
+    is_zero_exp_title = bool(ZERO_EXP_TITLE_RE.search(title) or emp_type == "internship")
+    requires_2plus = bool(
+        required_years is not None
+        and required_years >= 2
+        and not has_zero_exp_range
+        and not re.search(r"\b(intern|internship|trainee|fresher|apprentice)\b", title, re.IGNORECASE)
+    )
+    is_experienced_title = bool(
+        EXPERIENCED_TITLE_RE.search(title)
+        and not re.search(r"\b(intern|internship|trainee|fresher)\b", title, re.IGNORECASE)
+    )
     is_senior = bool(
         SENIOR_TITLE_RE.search(title)
         or any(s in raw_seniority for s in ("senior", "director", "vp", "executive", "principal", "lead"))
-        or (HIGH_YEARS_RE.search(clean_desc[:1500]) and not FRESHER_TITLE_RE.search(title))
+        or (required_years is not None and required_years >= 5 and not is_zero_exp_title)
     )
+    is_experienced_role = bool(is_senior or is_experienced_title or requires_2plus or "mid" in raw_seniority)
     is_fresher_friendly = bool(
         not is_senior
+        and not requires_2plus
+        and not is_experienced_title
         and (
-            FRESHER_TITLE_RE.search(title)
-            or emp_type == "internship"
+            is_zero_exp_title
+            or FRESHER_TITLE_RE.search(title)
             or any(s in raw_seniority for s in ("entry", "junior", "intern", "graduate", "trainee"))
-            or re.search(r"\b(no\s+prior\s+experience|0\s*[-–to]+\s*[12]\s*years?|freshers?\s+(can|welcome|are\s+welcome)|entry[\s-]?level|recent\s+graduate|new\s+graduate|training\s+provided|we\s+will\s+train)\b", clean_desc[:2000], re.IGNORECASE)
+            or ZERO_EXP_DESC_RE.search(desc_head)
+        )
+    )
+    is_zero_exp_friendly = bool(
+        not is_experienced_role
+        and (
+            is_zero_exp_title
+            or ZERO_EXP_DESC_RE.search(desc_head)
+            or has_zero_exp_range
         )
     )
 
-    # Compute Fit Score (0-100) tailored to user's preferences
-    fit_score = 40
+    # Company tier classification (startup/mid-size vs large MNC/enterprise)
+    mnc_list = [c.strip().lower() for c in config.get("filters", {}).get("large_mnc_companies", []) if c.strip()]
+    comp_lower = company.strip().lower()
+    is_mnc = any(
+        comp_lower == mc or re.search(rf"\b{re.escape(mc)}\b", comp_lower)
+        for mc in mnc_list
+    )
+    company_tier = "mnc_enterprise" if is_mnc else "startup_mid"
+
+    # Built-in non-PII resume skill match scoring
+    resume_skills = [s.strip().lower() for s in profile.get("resume_skills", []) if s.strip()]
+    skill_blob = f" {title} {clean_desc[:2500]} {' '.join(tags)} ".lower()
+    matched_skills: list[str] = []
+    if resume_skills:
+        seen_sk: set[str] = set()
+        for sk in resume_skills:
+            if sk in seen_sk:
+                continue
+            if re.search(rf"(?<![a-z0-9]){re.escape(sk)}(?![a-z0-9])", skill_blob):
+                matched_skills.append(sk)
+                seen_sk.add(sk)
+    skill_match_pct = min(100, len(matched_skills) * 18) if matched_skills else 0
+
+    # Compute Fit Score (0-100) tailored to 0-exp fresher at startups & mid-size companies
+    fit_score = 32
     fit_reasons: list[str] = []
+
+    if company_tier == "startup_mid":
+        fit_score += 12
+        fit_reasons.append("Startup / mid-size company")
+    else:
+        fit_score -= 18
 
     target_cats = set(profile.get("target_categories", ["software_it", "data_analytics", "support_ops", "general_fresher"]))
     if category in target_cats:
         if category in ("software_it", "data_analytics", "support_ops"):
-            fit_score += 20
+            fit_score += 16
             fit_reasons.append(f"Matches {CATEGORY_PATTERNS[category][0]}")
         else:
-            fit_score += 10
+            fit_score += 8
             fit_reasons.append("Fresher-friendly general role")
     else:
         fit_score -= 10
 
-    allowed_types = set(profile.get("employment_types", ["part_time", "full_time", "internship", "contract"]))
+    allowed_types = set(profile.get("employment_types", ["internship", "part_time", "full_time", "contract"]))
     if emp_type in allowed_types:
-        if emp_type in ("part_time", "full_time"):
+        if emp_type in ("internship", "part_time"):
             fit_score += 12
             fit_reasons.append(emp_type.replace("_", "-").title())
-        elif emp_type == "internship":
-            fit_score += 8
-            fit_reasons.append("Paid/real internship")
+        elif emp_type == "full_time":
+            fit_score += 10
+            fit_reasons.append("Full-Time")
         else:
             fit_score += 5
             fit_reasons.append("Contract role")
 
-    if is_fresher_friendly:
-        fit_score += 20
-        fit_reasons.append("Fresher / entry-level friendly")
-    elif not is_senior and not MID_TITLE_HINTS.search(title):
-        fit_score += 8
-        fit_reasons.append("No senior title required")
-    elif is_senior:
-        fit_score -= 35
+    if is_zero_exp_friendly:
+        fit_score += 24
+        fit_reasons.append("0-exp / fresher / intern friendly")
+    elif is_fresher_friendly:
+        fit_score += 14
+        fit_reasons.append("Junior / entry-level friendly")
+    elif is_experienced_role:
+        fit_score -= 32
+
+    if matched_skills:
+        fit_score += min(18, len(matched_skills) * 5)
+        fit_reasons.append(f"Skills: {', '.join(matched_skills[:4])}")
 
     if loc_eligibility == "india_ok":
-        fit_score += 15
+        fit_score += 14
         fit_reasons.append("Accepts India")
     elif loc_eligibility == "worldwide":
         fit_score += 12
@@ -566,8 +637,8 @@ def evaluate_job(job: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
         fit_score -= 22
 
     if job.get("salary"):
-        fit_score += 5
-        fit_reasons.append("Salary listed")
+        fit_score += 4
+        fit_reasons.append("Pay listed")
 
     if not is_english:
         fit_score -= 40
@@ -601,7 +672,13 @@ def evaluate_job(job: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
         "location_eligibility": loc_eligibility,
         "category": category,
         "category_label": CATEGORY_PATTERNS.get(category, ("Other", []))[0],
+        "company_tier": company_tier,
         "is_fresher_friendly": is_fresher_friendly,
+        "is_zero_exp_friendly": is_zero_exp_friendly,
+        "is_experienced_role": is_experienced_role,
+        "required_years": required_years,
+        "skill_match_pct": skill_match_pct,
+        "matched_skills": matched_skills[:8],
         "is_senior": is_senior,
         "is_english": is_english,
         "trust_score": trust_score,
